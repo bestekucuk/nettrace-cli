@@ -25,7 +25,15 @@ No connection problems found.
 
 ## Install
 
-You need [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
+**Download:** get `nettrace.exe` from the [latest release](https://github.com/bestekucuk/nettrace-cli/releases/latest) and run it in a terminal:
+
+```powershell
+.\nettrace.exe check
+```
+
+The file is not signed, so Windows may show an "unknown publisher" warning.
+
+**Build from source:** you need [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
 
 ```powershell
 cargo install --git https://github.com/bestekucuk/nettrace-cli
@@ -42,3 +50,7 @@ cargo install --git https://github.com/bestekucuk/nettrace-cli
 - Windows only for now.
 - `ping` uses IPv4 only. Some networks block ping, so 100% loss does not always mean you are offline.
 - `watch` shows total speed per interface. It does not capture or inspect packets.
+
+## License
+
+[MIT](LICENSE)
