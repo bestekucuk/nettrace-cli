@@ -1,0 +1,8 @@
+[package]
+name = "nettrace"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+sysinfo = "0.40.5"
