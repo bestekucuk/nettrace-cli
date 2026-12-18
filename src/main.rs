@@ -201,9 +201,9 @@ fn check() {
 
 fn report(step: &str, ok: bool, advice: &str) -> bool {
     if ok {
-        println!("[TAMAM] {step}");
+        println!("[OK] {step}");
     } else {
-        println!("[SORUN] {step}\n        Öneri: {advice}");
+        println!("[PROBLEM] {step}\n        Öneri: {advice}");
     }
     ok
 }

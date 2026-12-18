@@ -17,13 +17,13 @@ Example:
 
 ```text
 > nettrace check
-[TAMAM] Ağ bağlantısı
-[TAMAM] İnternet
-[TAMAM] DNS
+[OK] Ağ bağlantısı
+[OK] İnternet
+[OK] DNS
 Bağlantında sorun görünmüyor.
 ```
 
-The program's output is in Turkish (`TAMAM` = OK, `SORUN` = problem).
+The status labels are in English (`OK`, `PROBLEM`); the rest of the output is in Turkish.
 
 ## Install
 
