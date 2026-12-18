@@ -33,10 +33,10 @@ No connection problems found.
 
 The file is not signed, so Windows may show an "unknown publisher" warning.
 
-**Build from source:** you need [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
+**Install with Cargo** from [crates.io](https://crates.io/crates/nettrace): you need [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
 
 ```powershell
-cargo install --git https://github.com/bestekucuk/nettrace-cli
+cargo install nettrace
 ```
 
 ## How it works
