@@ -1,6 +1,5 @@
 use std::{
     error::Error,
-    io,
     net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket},
     process::Command as Process,
     thread::sleep,
@@ -8,9 +7,9 @@ use std::{
 };
 
 use clap::{Parser, Subcommand};
-use sysinfo::{Networks, Pid, System};
+use sysinfo::{Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
-/// Basit ağ teşhis aracı
+/// Simple network diagnostics tool
 #[derive(Parser)]
 struct Cli {
     #[command(subcommand)]
@@ -19,26 +18,26 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Ağ arayüzlerini ve IP adreslerini listeler
+    /// List network interfaces and their IP addresses
     Interfaces,
-    /// Gecikmeyi ve paket kaybını ölçer
+    /// Measure latency and packet loss
     Ping {
         host: String,
-        /// Gönderilecek paket sayısı
+        /// Number of packets to send
         #[arg(short, long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..))]
         count: u32,
     },
-    /// Bir alan adının IP adreslerini bulur
+    /// Resolve a domain name to its IP addresses
     Dns { name: String },
-    /// Aktif bağlantıları ve portları gösterir
+    /// Show active connections and ports
     Ports,
-    /// Trafik hızını canlı gösterir (durdurmak için Ctrl+C)
+    /// Show live traffic speed (press Ctrl+C to stop)
     Watch {
-        /// Kaç saniye izleneceği (verilmezse sürekli)
+        /// How many seconds to watch (runs until stopped if omitted)
         #[arg(short, long)]
         seconds: Option<u64>,
     },
-    /// Bağlantıyı adım adım kontrol eder ve öneri sunar
+    /// Check the connection step by step and suggest fixes
     Check,
 }
 
@@ -69,8 +68,12 @@ fn interfaces() -> Result<(), Box<dyn Error>> {
 }
 
 // İşletim sisteminin DNS ayarlarını kullanarak adı IP adreslerine çevirir.
-fn resolve(name: &str) -> io::Result<Vec<IpAddr>> {
-    let mut ips: Vec<IpAddr> = (name, 0).to_socket_addrs()?.map(|a| a.ip()).collect();
+fn resolve(name: &str) -> Result<Vec<IpAddr>, Box<dyn Error>> {
+    let mut ips: Vec<IpAddr> = (name, 0)
+        .to_socket_addrs()
+        .map_err(|_| format!("could not resolve {name}"))?
+        .map(|address| address.ip())
+        .collect();
     ips.sort();
     ips.dedup();
     Ok(ips)
@@ -81,7 +84,7 @@ fn ping(host: &str, count: u32) -> Result<(), Box<dyn Error>> {
     let ip = resolve(host)?
         .into_iter()
         .find(IpAddr::is_ipv4)
-        .ok_or("IPv4 adresi bulunamadı")?;
+        .ok_or("no IPv4 address found")?;
     println!("{host} ({ip})");
 
     let mut times = Vec::new();
@@ -95,7 +98,7 @@ fn ping(host: &str, count: u32) -> Result<(), Box<dyn Error>> {
                 println!("  {i}: {ms} ms");
                 times.push(ms);
             }
-            None => println!("  {i}: yanıt yok"),
+            None => println!("  {i}: no reply"),
         }
         if i < count {
             sleep(Duration::from_millis(500));
@@ -103,12 +106,12 @@ fn ping(host: &str, count: u32) -> Result<(), Box<dyn Error>> {
     }
 
     let lost = count - times.len() as u32;
-    println!("Paket kaybı: %{:.0}", lost as f64 * 100.0 / count as f64);
+    println!("Packet loss: {:.0}%", lost as f64 * 100.0 / count as f64);
     if times.is_empty() {
-        println!("Not: Bazı ağlar ping'i engeller. İnternet için `nettrace check` dene.");
+        println!("Note: Some networks block ping. Try `nettrace check` to test internet access.");
     } else {
         let average = times.iter().sum::<u32>() as f64 / times.len() as f64;
-        println!("Ortalama: {average:.0} ms");
+        println!("Average: {average:.0} ms");
     }
     Ok(())
 }
@@ -124,9 +127,11 @@ fn parse_ping(output: &str) -> Option<u32> {
 
 fn ports() -> Result<(), Box<dyn Error>> {
     let output = Process::new("netstat").arg("-ano").output()?;
-    let system = System::new_all()?;
+    // Yalnızca program adları gerekiyor; new_all() her şeyi yüklediği için yavaş.
+    let mut system = System::new()?;
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
 
-    println!("{:<5} {:<30} {:<30} {:<12} PROGRAM", "TÜR", "YEREL", "UZAK", "DURUM");
+    println!("{:<5} {:<30} {:<30} {:<12} PROGRAM", "TYPE", "LOCAL", "REMOTE", "STATE");
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let columns: Vec<&str> = line.split_whitespace().collect();
 
@@ -157,13 +162,13 @@ fn watch(seconds: Option<u64>) -> Result<(), Box<dyn Error>> {
         networks.refresh(true);
         elapsed += 1;
 
-        println!("--- {elapsed}. saniye");
+        println!("--- {elapsed} s");
         for (name, network) in &networks {
             // received/transmitted: son yenilemeden beri geçen bayt sayısı.
             let (down, up) = (network.received(), network.transmitted());
             if down + up > 0 {
                 println!(
-                    "{}: indirme {:.1} KB/s, yükleme {:.1} KB/s",
+                    "{}: download {:.1} KB/s, upload {:.1} KB/s",
                     name.display(),
                     down as f64 / 1024.0,
                     up as f64 / 1024.0
@@ -180,7 +185,7 @@ fn check() {
     let has_route = UdpSocket::bind("0.0.0.0:0")
         .and_then(|socket| socket.connect("1.1.1.1:443"))
         .is_ok();
-    if !report("Ağ bağlantısı", has_route, "Wi-Fi'ın açık veya kablonun takılı olduğunu kontrol et.") {
+    if !report("Network connection", has_route, "Check that Wi-Fi is on or the cable is plugged in.") {
         return;
     }
 
@@ -189,13 +194,13 @@ fn check() {
     let online = servers.into_iter().any(|server| {
         TcpStream::connect_timeout(&SocketAddr::from(server), Duration::from_secs(3)).is_ok()
     });
-    if !report("İnternet", online, "Modemi yeniden başlat; VPN veya güvenlik duvarını kontrol et.") {
+    if !report("Internet", online, "Restart your modem; check your VPN or firewall.") {
         return;
     }
 
     let dns = resolve("example.com").is_ok();
-    if report("DNS", dns, "DNS sunucunu 1.1.1.1 veya 8.8.8.8 yapmayı dene.") {
-        println!("Bağlantında sorun görünmüyor.");
+    if report("DNS", dns, "Try setting your DNS server to 1.1.1.1 or 8.8.8.8.") {
+        println!("No connection problems found.");
     }
 }
 
@@ -203,7 +208,7 @@ fn report(step: &str, ok: bool, advice: &str) -> bool {
     if ok {
         println!("[OK] {step}");
     } else {
-        println!("[PROBLEM] {step}\n        Öneri: {advice}");
+        println!("[PROBLEM] {step}\n        Suggestion: {advice}");
     }
     ok
 }
